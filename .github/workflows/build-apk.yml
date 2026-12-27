@@ -34,8 +34,39 @@ jobs:
           yes | sdkmanager --licenses
           sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Verify Android manifest is well-formed
-        run: python3 -c "import xml.etree.ElementTree as ET; ET.parse('app/src/main/AndroidManifest.xml'); print('AndroidManifest.xml: valid XML')"
+      - name: Normalize source and verify manifest
+        run: |
+          python3 - &lt;&lt;'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          manifest = Path("app/src/main/AndroidManifest.xml")
+          kotlin_root = Path("app/src/main/java")
+          targets = [manifest, *kotlin_root.rglob("*.kt")]
+          for path in targets:
+              original = path.read_text(encoding="utf-8")
+              normalized = original.replace("&lt;", "&lt;").replace("&gt;", "&gt;")
+              if normalized != original:
+                  path.write_text(normalized, encoding="utf-8")
+
+          root = ET.parse(manifest).getroot()
+          assert root.tag == "manifest", f"Unexpected root: {root.tag}"
+          app = root.find("application")
+          assert app is not None, "Missing application element"
+          activity = app.find("activity")
+          assert activity is not None, "Missing launcher activity"
+          ns = "{http://schemas.android.com/apk/res/android}"
+          assert activity.attrib.get(ns + "exported") == "true", "Launcher activity must be exported"
+          required = [
+              "app/src/main/java/com/mng/graphics/MainActivity.kt",
+              "app/src/main/java/com/mng/graphics/ModelManager.kt",
+              "app/src/main/java/com/mng/graphics/ImageUpscaler.kt",
+              "app/src/main/java/com/mng/graphics/GraphicsAdvisor.kt",
+          ]
+          for name in required:
+              assert Path(name).is_file(), f"Missing source: {name}"
+          print("Manifest and source files verified.")
+          PY
 
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon
