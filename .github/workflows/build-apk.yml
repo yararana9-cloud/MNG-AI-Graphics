@@ -12,65 +12,75 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout source
+ - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Set up Java 17
+ - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle 8.9
+ - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Install Android SDK Platform 35
+ - name: Install Android SDK Platform 35
         run: |
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           echo "ANDROID_HOME=$ANDROID_HOME"
           command -v sdkmanager
           yes | sdkmanager --licenses
           sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Normalize source and verify manifest
+ - name: Normalize source and verify manifest
         run: |
           python3 - &lt;&lt;'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-
+          
           manifest = Path("app/src/main/AndroidManifest.xml")
           kotlin_root = Path("app/src/main/java")
+          
           targets = [manifest, *kotlin_root.rglob("*.kt")]
+          
           for path in targets:
               original = path.read_text(encoding="utf-8")
               normalized = original.replace("&lt;", "&lt;").replace("&gt;", "&gt;")
               if normalized != original:
                   path.write_text(normalized, encoding="utf-8")
-
+          
           root = ET.parse(manifest).getroot()
           assert root.tag == "manifest", f"Unexpected root: {root.tag}"
+          
           app = root.find("application")
           assert app is not None, "Missing application element"
+          
           activity = app.find("activity")
           assert activity is not None, "Missing launcher activity"
+          
           ns = "{http://schemas.android.com/apk/res/android}"
           assert activity.attrib.get(ns + "exported") == "true", "Launcher activity must be exported"
+          
           required = [
               "app/src/main/java/com/mng/graphics/MainActivity.kt",
               "app/src/main/java/com/mng/graphics/ModelManager.kt",
               "app/src/main/java/com/mng/graphics/ImageUpscaler.kt",
               "app/src/main/java/com/mng/graphics/GraphicsAdvisor.kt",
           ]
+          
           for name in required:
               assert Path(name).is_file(), f"Missing source: {name}"
+          
           print("Manifest and source files verified.")
           PY
 
-      - name: Build debug APK
+ - name: Build debug APK
         run: gradle assembleDebug --no-daemon
 
-      - name: Upload APK artifact
+ - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: MNG-AI-Graphics-debug-apk
@@ -78,7 +88,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publish direct-download APK release
+ - name: Publish direct-download APK release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
